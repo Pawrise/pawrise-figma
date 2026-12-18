@@ -38,16 +38,24 @@ export default function GpsScreen() {
 
   const [zones, setZonesState] = useState<SafeZone[]>([])
   const [insideIds, setInsideIds] = useState<Record<string, boolean | null>>({})
-  const load = async () => {
-    const [location, points, apiZones] = await Promise.all([places.location(dog.id), places.trail(dog.id), places.zones(dog.id)])
+  const loadPosition = async () => {
+    const [location, points] = await Promise.all([places.location(dog.id), places.trail(dog.id)])
     if (location.latitude !== null && location.longitude !== null) setPos(toMap({ latitude: location.latitude, longitude: location.longitude }))
     if (location.recordedAt) setLastUpdate(new Date(location.recordedAt).getTime())
     setStale(location.stale)
     setHistory(points.map(toMap))
+  }
+  const load = async () => {
+    const [apiZones] = await Promise.all([places.zones(dog.id), loadPosition()])
     setZonesState(apiZones.map(toSafeZone))
     setInsideIds(Object.fromEntries(apiZones.map((z) => [z.id, z.petInside])))
   }
   useEffect(() => { void load().catch(() => undefined) }, [dog.id, anomaly])
+  // Position et trajet relus toutes les 5 s (les zones seulement à l'ouverture et après une modification).
+  useEffect(() => {
+    const timer = setInterval(() => void loadPosition().catch(() => undefined), 5000)
+    return () => clearInterval(timer)
+  }, [dog.id])
 
   // Modifications de la feuille Zones : appliquées tout de suite, enregistrées dans l'API (rayon et nom après 500 ms).
   const patchTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
