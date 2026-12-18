@@ -7,15 +7,17 @@ import Sheet from "./Sheet"
 type Props = { open: boolean; onClose: () => void }
 
 export default function CollarSheet({ open, onClose }: Props) {
-  const { currentDog: dog, dogs, updateDog, care } = useApp()
+  const { currentDog: dog, updateDog } = useApp()
   const [replacement, setReplacement] = useState(false)
   const [code, setCode] = useState("")
   const [error, setError] = useState("")
-  const replace = () => {
+  // PUT /pets/{id}/collar : l'API vérifie le code et crée la notification « Nouveau collier associé ».
+  const replace = async () => {
     const next = normalizeCollar(code)
-    if (!validCollar(next) || dogs.some(d => normalizeCollar(d.collarId) === next)) { setError("Code invalide ou déjà associé."); return }
-    updateDog(dog.id, { collarId: next, connected: true, battery: 100 }); setReplacement(false); setCode(""); setError("")
-    care.notify(dog.id, `Nouveau collier associé à ${dog.name}`, "health")
+    if (!validCollar(next)) { setError("Code invalide (format PW-XXXXXX)."); return }
+    const message = await updateDog(dog.id, { collarId: next })
+    if (message) { setError(message); return }
+    setReplacement(false); setCode(""); setError("")
   }
   const battery = dog.battery
   const batteryColor =

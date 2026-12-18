@@ -1,4 +1,4 @@
-import { useStoredState, resetDemo } from "../state/storage"
+import { resetDemo } from "../state/storage"
 import { useState, type ReactNode } from "react"
 import { useApp } from "../app-context"
 import Icon, { type IconName } from "../components/Icon"
@@ -10,7 +10,7 @@ import { DestroyAccountPage, PrivacyPage, RgpdPage, TermsPage } from "./Settings
 type SettingsPage = "terms" | "privacy" | "rgpd" | "destroy"
 
 export default function SettingsScreen() {
-  const { user, logout, destroyAccount } = useApp()
+  const { user, logout, destroyAccount, preferences, setPreference } = useApp()
   const [resetOpen, setResetOpen] = useState(false)
   const [logoutOpen, setLogoutOpen] = useState(false)
   const [editUser, setEditUser] = useState(false)
@@ -18,9 +18,13 @@ export default function SettingsScreen() {
   const [page, setPage] = useState<SettingsPage | null>(null)
   const closePage = () => setPage(null)
 
-  const [locShare, setLocShare] = useStoredState("locShare", true)
-  const [healthNotif, setHealthNotif] = useStoredState("healthNotif", true)
-  const [anonData, setAnonData] = useStoredState("anonData", false)
+  // GET / PATCH /me/preferences (pawrise-auth).
+  const locShare = preferences.deviceLocationSharing
+  const healthNotif = preferences.healthNotifications
+  const anonData = preferences.anonymizedDataSharing
+  const setLocShare = (v: boolean) => setPreference("deviceLocationSharing", v)
+  const setHealthNotif = (v: boolean) => setPreference("healthNotifications", v)
+  const setAnonData = (v: boolean) => setPreference("anonymizedDataSharing", v)
 
   return (
     <div
@@ -101,7 +105,7 @@ function SharingSection({ onInvite }: { onInvite: () => void }) {
   const giveChief = () => {
     if (!transferDog || !transferTarget || transferTarget.pending) return
     if (myRole(transferDog, user) !== "chief") return
-    updateDog(transferDog.id, { owners: withChief(transferOwners, transferTarget.email) })
+    void updateDog(transferDog.id, { owners: withChief(transferOwners, transferTarget.email) })
     setTransfer(null)
   }
 
@@ -245,16 +249,20 @@ function InviteSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
   const duplicate = owners.some((owner) => owner.email.toLowerCase() === normalized)
   const valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized) && !duplicate
 
-  const send = () => {
+  const [error, setError] = useState("")
+  // POST /pets/{id}/invitations (seul le chef invite : l'API répond NOT_CHIEF sinon).
+  const send = async () => {
     if (!dog || !valid) return
-    updateDog(dog.id, {
+    const message = await updateDog(dog.id, {
       owners: [...owners, { name: normalized, email: normalized, role: "secondary" }],
     })
-    setSent(true)
+    setError(message ?? "")
+    if (!message) setSent(true)
   }
 
   const close = () => {
     setSent(false)
+    setError("")
     setEmail("")
     onClose()
   }
@@ -271,7 +279,7 @@ function InviteSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
           </span>
           <h3 className="text-[18px] font-bold">Invitation envoyée</h3>
           <p className="mt-2 max-w-[16rem] text-[13.5px] leading-snug text-muted-foreground">
-            {email.trim()} est propriétaire second de {dogs.find((d) => d.id === dogId)?.name}.
+            {email.trim()} deviendra propriétaire second de {dogs.find((d) => d.id === dogId)?.name} après avoir accepté.
           </p>
           <button
             onClick={close}
@@ -327,6 +335,7 @@ function InviteSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
           </label>
 
           {duplicate && <p role="alert" className="mt-2 text-sm text-watch">Ce propriétaire est déjà associé ou invité.</p>}
+          {error && <p role="alert" className="mt-2 text-sm text-alert">{error}</p>}
           <button
             onClick={send}
             disabled={!valid || !dogId}
@@ -407,9 +416,11 @@ function UserEditSheet({ open, onClose }: { open: boolean; onClose: () => void }
   const fieldCls =
     "w-full rounded-2xl border border-hairline bg-background/40 px-4 py-3 text-[15px] outline-none focus:border-primary/60"
 
-  const save = () => {
+  const [error, setError] = useState("")
+  const save = async () => {
     if (!form.name.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return
-    setUser({ ...form, name: form.name.trim(), email: form.email.trim() })
+    const message = await setUser({ ...form, name: form.name.trim(), email: form.email.trim() })
+    if (message) { setError(message); return }
     onClose()
   }
 
@@ -434,6 +445,7 @@ function UserEditSheet({ open, onClose }: { open: boolean; onClose: () => void }
           <input type="tel" value={form.phone} onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))} className={fieldCls} />
         </label>
       </div>
+      {error && <p role="alert" className="mt-3 text-sm text-alert">{error}</p>}
       <button
         onClick={save}
         disabled={!form.name.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())}

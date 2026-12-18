@@ -1,14 +1,7 @@
 // Health dashboard — bound to the currently selected dog.
 import { useState } from "react"
 import { useApp } from "../app-context"
-import {
-  indicators,
-  scoreAnomaly,
-  scoreNormal,
-  scoreState,
-  stateMeta,
-  type Indicator,
-} from "../data/health"
+import { scoreState, stateMeta, type Indicator } from "../data/health"
 import Icon, { type IconName } from "../components/Icon"
 import WellbeingScore from "../components/health/WellbeingScore"
 import IndicatorDetail from "../components/health/IndicatorDetail"
@@ -37,11 +30,18 @@ function scoreMessage(score: number) {
 }
 
 export default function HealthScreen() {
-  const { anomaly, setAnomaly, currentDog: dog } = useApp()
+  const { anomaly, setAnomaly, currentDog: dog, health, care, openPanel } = useApp()
+  const unread = care.notices.filter((n) => !n.read).length
   const [open, setOpen] = useState<Indicator | null>(null)
   const [selectorOpen, setSelectorOpen] = useState(false)
   const [collarOpen, setCollarOpen] = useState(false)
-  const score = anomaly ? scoreAnomaly : scoreNormal
+  // Score, indicateurs et synthèse : GET /pets/{id}/health (API-CORE).
+  const score = health.score ?? 0
+  const indicators = health.indicators
+  const openIndicator = (ind: Indicator) => {
+    setOpen(ind)
+    void health.loadDetail(ind).then((full) => setOpen((cur) => (cur?.id === ind.id ? full : cur)))
+  }
 
   const battery = dog.battery
   const batteryColor =
@@ -84,6 +84,14 @@ export default function HealthScreen() {
             >
               <Icon name="swap" size={18} strokeWidth={2} />
             </button>
+            <div className="flex gap-2">
+            <button onClick={() => openPanel("reminders")} aria-label="Rappels de soins" className={actionBtn}>
+              <Icon name="clock" size={18} strokeWidth={2} />
+            </button>
+            <button onClick={() => openPanel("alerts")} aria-label={`Notifications, ${unread} non lue${unread > 1 ? "s" : ""}`} className={`${actionBtn} relative`}>
+              <Icon name="list" size={18} strokeWidth={2} />
+              {unread > 0 && <span className="absolute -right-1 -top-1 min-w-4 rounded-full bg-alert px-1 text-[10px] font-bold leading-4 text-white">{unread}</span>}
+            </button>
             <button
               onClick={() => setAnomaly(!anomaly)}
               aria-label={
@@ -98,6 +106,7 @@ export default function HealthScreen() {
                 className={anomaly ? "text-alert" : ""}
               />
             </button>
+            </div>
           </div>
 
           <div className="flex items-center gap-3">
@@ -129,7 +138,7 @@ export default function HealthScreen() {
             <WellbeingScore score={score} />
           </div>
           <p className="mt-2.5 text-[12.5px] leading-snug text-foreground/90">
-            {scoreMessage(score)}
+            {health.summary ?? scoreMessage(score)}
           </p>
         </div>
 
@@ -149,7 +158,7 @@ export default function HealthScreen() {
             return (
               <button
                 key={ind.id}
-                onClick={() => setOpen(ind)}
+                onClick={() => openIndicator(ind)}
                 aria-label={`${ind.label} — ${variant.status}`}
                 className="flex aspect-square flex-col items-center justify-center gap-1 rounded-2xl border border-hairline px-1.5 transition-colors active:scale-95"
                 style={{ color: meta.color, background: meta.soft }}

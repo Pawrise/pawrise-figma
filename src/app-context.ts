@@ -1,6 +1,8 @@
 import { createContext, useContext } from "react";
 import type { ChatController } from "./chat/useChat";
 import type { CareState } from "./state/care";
+import type { HealthController } from "./state/health";
+import type { Preferences } from "./api/pawrise";
 import type { Dog } from "./data/mock";
 
 export type Tab = "health" | "map" | "chat" | "vet" | "profile";
@@ -12,24 +14,29 @@ export type AppState = {
   openPanel: (panel: Panel) => void;
   tab: Tab;
   setTab: (t: Tab) => void;
+  health: HealthController;
   anomaly: boolean;
   setAnomaly: (v: boolean) => void;
   chat: ChatController;
   // Seed the contextual alert conversation and jump to the Chat tab.
-  askPawriseAboutAlert: (zone?: string) => void;
+  askPawriseAboutAlert: (context?: { zone?: string; indicator?: string }) => void;
 
   // Multi-dog support.
   dogs: Dog[];
   currentDog: Dog;
   setCurrentDogId: (id: string) => void;
   addDog: (dog: Dog) => void;
-  updateDog: (id: string, patch: Partial<Dog>) => void;
+  /** Enregistre dans l'API ; renvoie un message d'erreur à afficher, ou `null`. */
+  updateDog: (id: string, patch: Partial<Dog>) => Promise<string | null>;
+  reloadDogs: () => Promise<void>;
   addingDog: boolean;
   setAddingDog: (v: boolean) => void;
 
   // App owner profile.
   user: UserProfile;
-  setUser: (patch: Partial<UserProfile>) => void;
+  setUser: (patch: Partial<UserProfile>) => Promise<string | null>;
+  preferences: Preferences;
+  setPreference: (key: keyof Preferences, value: boolean) => void;
   logout: () => void;
   destroyAccount: () => void;
 };

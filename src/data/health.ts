@@ -240,9 +240,6 @@ export const indicators: Indicator[] = [
   },
 ];
 
-export const scoreNormal = 87;
-export const scoreAnomaly = 64;
-
 export function stateMeta(state: HealthState) {
   switch (state) {
     case "good":

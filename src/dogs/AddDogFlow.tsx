@@ -1,8 +1,14 @@
 // Progressive add-a-dog onboarding + collar pairing.
 import { normalizeCollar, validCollar, validMeasurement, validBirthDate } from "../data/validation"
-import { useEffect, useRef, useMemo, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useApp } from "../app-context"
-import { breeds, samplePhotos, type Dog } from "../data/mock"
+import { samplePhotos } from "../data/mock"
+import { petBody, pets, sampleKeyOf, toDog, type ApiPet } from "../api/pawrise"
+import { messageOf } from "../api/messages"
+import { ApiError } from "../api/client"
+
+/** Scan simulé (pas de caméra dans la maquette) : premier collier de démo encore libre. */
+const DEMO_COLLARS = ["PW-DEMO01", "PW-DEMO02", "PW-DEMO03", "PW-DEMO04", "PW-DEMO05", "PW-DEMO06", "PW-DEMO07"]
 import Icon from "../components/Icon"
 
 type Form = {
@@ -32,7 +38,9 @@ type StepKey = (typeof STEPS)[number]
 type Phase = "profile" | "collarIntro" | "scan" | "manual" | "activating" | "success"
 
 export default function AddDogFlow({ onLeave, onComplete }: { onLeave?: () => void; onComplete?: () => void }) {
-  const { addDog, setAddingDog, setTab, dogs } = useApp()
+  const { addDog, setAddingDog, setTab } = useApp()
+  const [created, setCreated] = useState<ApiPet | null>(null)
+  const [busy, setBusy] = useState(false)
   const [form, setForm] = useState<Form>({
     photo: "",
     name: "",
@@ -64,36 +72,60 @@ export default function AddDogFlow({ onLeave, onComplete }: { onLeave?: () => vo
     if (phase === "profile" && i === 0) return onLeave ? onLeave() : setAddingDog(false)
   }
 
-  const next = () => {
-    if (!canNext) return
-    if (i < STEPS.length - 1) setI((n) => n + 1)
-    else setPhase("collarIntro")
+  // Le chien est enregistré à la fin du récapitulatif (POST /pets puis photo), le collier ensuite (PUT collar).
+  const save = async () => {
+    if (created) return setPhase("collarIntro")
+    setBusy(true); setPairError("")
+    try {
+      const body = await petBody({
+        name: form.name.trim() || "Nouveau chien",
+        breed: form.breed,
+        dob: form.dob || undefined,
+        sex: form.sex || undefined,
+        weight: form.weight ? Number(form.weight) : undefined,
+        height: form.height ? Number(form.height) : undefined,
+        medical: form.medical.trim() || undefined,
+      }, true)
+      let pet = await pets.create(body)
+      const photo = form.photo || samplePhotos[0]
+      const sample = sampleKeyOf(photo)
+      if (sample) pet = await pets.photoSample(pet.id, sample)
+      else if (photo.startsWith("data:")) pet = await pets.photoFile(pet.id, await (await fetch(photo)).blob())
+      setCreated(pet)
+      setPhase("collarIntro")
+    } catch (e) { setPairError(messageOf(e)) } finally { setBusy(false) }
   }
 
-  const activate = (input?: string) => {
-    const code = normalizeCollar(input || `PW-${crypto.randomUUID().replace(/-/g, "").slice(0,6)}`)
-    if (!validCollar(code) || dogs.some(d => normalizeCollar(d.collarId) === code)) { setPairError("Code invalide ou déjà associé à un chien."); return }
-    setPairError(""); setCollarCode(code); setPhase("activating")
-    timer.current = setTimeout(() => setPhase("success"), 1000)
+  const next = () => {
+    if (!canNext || busy) return
+    if (i < STEPS.length - 1) setI((n) => n + 1)
+    else void save()
+  }
+
+  const activate = async (input?: string) => {
+    if (!created) return
+    const candidates = input ? [normalizeCollar(input)] : DEMO_COLLARS
+    if (input && !validCollar(candidates[0])) { setPairError("Code invalide (format PW-XXXXXX)."); return }
+    setPairError(""); setPhase("activating")
+    for (const code of candidates) {
+      try {
+        await pets.setCollar(created.id, code)
+        setCollarCode(code)
+        timer.current = setTimeout(() => setPhase("success"), 600)
+        return
+      } catch (e) {
+        const taken = e instanceof ApiError && e.code === "COLLAR_ALREADY_ASSIGNED"
+        if (!input && taken) continue
+        setPairError(messageOf(e)); setPhase(input ? "manual" : "collarIntro")
+        return
+      }
+    }
+    setPairError("Aucun collier de démonstration libre : saisissez un code."); setPhase("collarIntro")
   }
 
   const finish = () => {
-    const newDog: Dog = {
-      id: `dog_${Date.now()}`,
-      name: form.name.trim() || "Nouveau chien",
-      breed: form.breed || "Race inconnue",
-      age: form.dob ? ageFrom(form.dob) : "—",
-      dob: form.dob || undefined,
-      sex: form.sex || undefined,
-      weight: form.weight ? Number(form.weight) : undefined,
-      height: form.height ? Number(form.height) : undefined,
-      medical: form.medical.trim() || undefined,
-      photo: form.photo || samplePhotos[0],
-      collarId: collarCode,
-      connected: true,
-      battery: 100,
-    }
-    addDog(newDog)
+    if (!created) return
+    addDog(toDog({ ...created, collarSerial: collarCode || created.collarSerial }, []))
     setAddingDog(false)
     onComplete?.()
     setTab("health")
@@ -398,6 +430,16 @@ function UnitInput({
   )
 }
 
+/** Races du référentiel (GET /breeds), « Je ne sais pas » en tête. */
+function useBreeds(q: string) {
+  const [items, setItems] = useState<string[]>([])
+  useEffect(() => {
+    const t = setTimeout(() => void pets.breeds(q.trim()).then((list) => setItems(list.map((b) => b.name))).catch(() => setItems([])), 200)
+    return () => clearTimeout(t)
+  }, [q])
+  return ["Je ne sais pas", ...items]
+}
+
 function BreedStep({
   value,
   onChange,
@@ -408,10 +450,7 @@ function BreedStep({
   dogName: string
 }) {
   const [q, setQ] = useState("")
-  const filtered = useMemo(
-    () => breeds.filter((b) => b.toLowerCase().includes(q.trim().toLowerCase())),
-    [q],
-  )
+  const filtered = useBreeds(q)
   return (
     <div>
       <Question title={`Quelle est la race de ${dogName} ?`} />
@@ -645,12 +684,6 @@ function QrGlyph({ size = 26, className }: { size?: number; className?: string }
 
 function randomCode() {
   return Math.random().toString(16).slice(2, 6).toUpperCase()
-}
-
-function ageFrom(iso: string) {
-  const years = (Date.now() - new Date(iso).getTime()) / (365.25 * 864e5)
-  if (years < 1) return `${Math.max(1, Math.round(years * 12))} mois`
-  return `${Math.floor(years)} an${Math.floor(years) > 1 ? "s" : ""}`
 }
 
 function formatDate(iso: string) {

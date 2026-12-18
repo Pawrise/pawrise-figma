@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from "react"
-import type { Account } from "./accounts"
 import { validEmail } from "./accounts"
 import Icon from "../components/Icon"
 import PawriseMark from "../components/PawriseMark"
@@ -14,13 +13,11 @@ type SignupInput = {
 }
 
 export default function AuthScreen({
-  accounts,
   onLogin,
   onSignup,
 }: {
-  accounts: Account[]
-  onLogin: (email: string, password: string) => string | null
-  onSignup: (input: SignupInput) => string | null
+  onLogin: (email: string, password: string) => Promise<string | null>
+  onSignup: (input: SignupInput) => Promise<string | null>
 }) {
   const [mode, setMode] = useState<Mode>("welcome")
 
@@ -41,7 +38,6 @@ export default function AuthScreen({
       )}
       {mode === "signup" && (
         <SignupForm
-          accounts={accounts}
           onBack={() => setMode("welcome")}
           onLogin={() => setMode("login")}
           onSubmit={onSignup}
@@ -100,14 +96,15 @@ function LoginForm({
 }: {
   onBack: () => void
   onSignup: () => void
-  onSubmit: (email: string, password: string) => string | null
+  onSubmit: (email: string, password: string) => Promise<string | null>
 }) {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
 
-  const submit = () => {
-    const message = onSubmit(email, password)
+  const submit = async () => {
+    setError("")
+    const message = await onSubmit(email, password)
     setError(message ?? "")
   }
 
@@ -161,15 +158,13 @@ function LoginForm({
 }
 
 function SignupForm({
-  accounts,
   onBack,
   onLogin,
   onSubmit,
 }: {
-  accounts: Account[]
   onBack: () => void
   onLogin: () => void
-  onSubmit: (input: SignupInput) => string | null
+  onSubmit: (input: SignupInput) => Promise<string | null>
 }) {
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
@@ -177,19 +172,13 @@ function SignupForm({
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
 
-  const submit = () => {
+  const submit = async () => {
     if (!name.trim()) return setError("Indiquez votre nom.")
     if (!validEmail(email)) return setError("Indiquez un e-mail valide.")
-    if (
-      accounts.some(
-        (account) => account.email.toLowerCase() === email.trim().toLowerCase(),
-      )
-    ) {
-      return setError("Un compte existe déjà avec cet e-mail.")
-    }
-    if (password.length < 6)
-      return setError("Choisissez un mot de passe d'au moins 6 caractères.")
-    const message = onSubmit({
+    if (password.length < 8)
+      return setError("Choisissez un mot de passe d'au moins 8 caractères.")
+    setError("")
+    const message = await onSubmit({
       name: name.trim(),
       email: email.trim(),
       phone: phone.trim(),

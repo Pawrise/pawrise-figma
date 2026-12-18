@@ -7,31 +7,85 @@ import MapControls from "../components/MapControls"
 import SafeZonesSheet from "../components/SafeZonesSheet"
 import AlertBanner from "../components/AlertBanner"
 import Icon from "../components/Icon"
-import { useStoredState } from "../state/storage"
-import { dogPosition, initialSafeZones, positionOutsideZone, trail, zoneExitTrail, type SafeZone } from "../data/mock"
+import { dogPosition, type SafeZone } from "../data/mock"
+import { fromMap, places, radiusFromMap, radiusToMap, toMap, type ApiZone } from "../api/pawrise"
+
+const toSafeZone = (z: ApiZone): SafeZone => ({ id: z.id, label: z.name, emoji: z.emoji, ...toMap(z), radius: radiusToMap(z.radiusM), alertsOn: z.alertsEnabled })
+
+/** Changement d'une zone de la maquette → corps de PATCH /zones/{id}. */
+function zonePatch(before: SafeZone, after: SafeZone): Record<string, unknown> {
+  const body: Record<string, unknown> = {}
+  if (before.label !== after.label && after.label.trim()) body.name = after.label.trim()
+  if (before.emoji !== after.emoji) body.emoji = after.emoji
+  if (before.radius !== after.radius) body.radiusM = radiusFromMap(after.radius)
+  if (before.alertsOn !== after.alertsOn) body.alertsEnabled = after.alertsOn
+  if (before.x !== after.x || before.y !== after.y) Object.assign(body, fromMap(after))
+  return body
+}
 
 export default function GpsScreen() {
   const { anomaly, askPawriseAboutAlert, currentDog: dog } = useApp()
 
   const apiRef = useRef<MapApi | null>(null)
-  const [lastUpdate, setLastUpdate] = useStoredState(`gps-time:${dog.id}`, Date.now() - 30_000)
+  // Position, trajet et zones : API-CORE (localisation simulée en attendant TimescaleDB).
+  const [lastUpdate, setLastUpdate] = useState(Date.now())
   const [now, setNow] = useState(Date.now())
   const [stale, setStale] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
-  const [history, setHistory] = useStoredState<{ x: number; y: number }[]>(`gps-history:${dog.id}`, trail)
+  const [history, setHistory] = useState<{ x: number; y: number }[]>([])
   const [showHistory, setShowHistory] = useState(true)
-  const [pos] = useStoredState(`gps-position:${dog.id}`, dogPosition)
+  const [pos, setPos] = useState(dogPosition)
 
-  const [zones, setZonesState] = useStoredState<SafeZone[]>(`zones:${dog.id}`, initialSafeZones)
+  const [zones, setZonesState] = useState<SafeZone[]>([])
+  const [insideIds, setInsideIds] = useState<Record<string, boolean | null>>({})
+  const loadPosition = async () => {
+    const [location, points] = await Promise.all([places.location(dog.id), places.trail(dog.id)])
+    if (location.latitude !== null && location.longitude !== null) setPos(toMap({ latitude: location.latitude, longitude: location.longitude }))
+    if (location.recordedAt) setLastUpdate(new Date(location.recordedAt).getTime())
+    setStale(location.stale)
+    setHistory(points.map(toMap))
+  }
+  const load = async () => {
+    const [apiZones] = await Promise.all([places.zones(dog.id), loadPosition()])
+    setZonesState(apiZones.map(toSafeZone))
+    setInsideIds(Object.fromEntries(apiZones.map((z) => [z.id, z.petInside])))
+  }
+  useEffect(() => { void load().catch(() => undefined) }, [dog.id, anomaly])
+  // Position et trajet relus toutes les 5 s (les zones seulement à l'ouverture et après une modification).
+  useEffect(() => {
+    const timer = setInterval(() => void loadPosition().catch(() => undefined), 5000)
+    return () => clearInterval(timer)
+  }, [dog.id])
+
+  // Modifications de la feuille Zones : appliquées tout de suite, enregistrées dans l'API (rayon et nom après 500 ms).
+  const patchTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
+  const setZones = (updater: (z: SafeZone[]) => SafeZone[]) => {
+    setZonesState((current) => {
+      const next = updater(current)
+      for (const before of current) {
+        const after = next.find((z) => z.id === before.id)
+        if (!after) { void places.removeZone(before.id).catch(() => load()); continue }
+        const body = zonePatch(before, after)
+        if (!Object.keys(body).length) continue
+        clearTimeout(patchTimers.current.get(after.id))
+        patchTimers.current.set(after.id, setTimeout(() => void places.updateZone(after.id, body).then(() => load()).catch(() => load()), 500))
+      }
+      return next
+    })
+  }
+  const addZone = async () => {
+    const created = await places.createZone(dog.id, { name: `Nouvelle zone ${zones.length + 1}`, ...fromMap({ x: 620, y: 560 }), radiusM: radiusFromMap(110) })
+    await load()
+    return created.id
+  }
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [selectedZone, setSelectedZone] = useState<string | null>("home")
+  const [selectedZone, setSelectedZone] = useState<string | null>(null)
   const [alertDismissed, setAlertDismissed] = useState(false)
 
-  const contains = (zone: SafeZone, point: { x: number; y: number }) =>
-    Math.hypot(point.x - zone.x, point.y - zone.y) <= zone.radius
-  const leftZone = anomaly ? (zones.find((zone) => contains(zone, pos)) ?? zones[0] ?? null) : null
-  const displayPos = leftZone ? positionOutsideZone(leftZone) : pos
-  const trailPoints = leftZone ? zoneExitTrail(pos, displayPos) : history
+  // Sortie de zone (démo) : la route de dev sort le chien de sa première zone, l'API le place hors du cercle.
+  const leftZone = anomaly && zones[0] && insideIds[zones[0].id] === false ? zones[0] : null
+  const displayPos = pos
+  const trailPoints = history
   const mapFocus = leftZone
     ? {
         x: leftZone.x + (displayPos.x - leftZone.x) * 0.38,
@@ -61,11 +115,8 @@ export default function GpsScreen() {
     if (refreshing || !dog.connected) return
     setRefreshing(true)
     refreshTimer.current = setTimeout(() => {
-      setStale(false)
-      setLastUpdate(Date.now())
-      if (!anomaly) setHistory(points => [...points.slice(-19), pos])
-      setRefreshing(false)
-    }, 1100)
+      void load().catch(() => undefined).finally(() => setRefreshing(false))
+    }, 600)
   }
 
   const showAlert = !!leftZone && !alertDismissed
@@ -134,7 +185,7 @@ export default function GpsScreen() {
           <div className="pointer-events-auto">
             <AlertBanner
               message={`${dog.name} a quitté la zone de sécurité ${leftZone.label}.`}
-              onOpen={() => askPawriseAboutAlert(leftZone.label)}
+              onOpen={() => askPawriseAboutAlert({ zone: leftZone.label })}
               onDismiss={() => setAlertDismissed(true)}
             />
           </div>
@@ -182,7 +233,8 @@ export default function GpsScreen() {
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}
         zones={zones}
-        setZones={setZonesState}
+        setZones={setZones}
+        onAdd={addZone}
         selectedId={selectedZone}
         onSelect={setSelectedZone}
         leftZoneId={leftZone?.id}
