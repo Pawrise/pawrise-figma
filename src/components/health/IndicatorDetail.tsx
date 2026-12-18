@@ -4,13 +4,14 @@ import Icon from "../Icon"
 import IndicatorChart from "./IndicatorChart"
 import { periodLabels, stateMeta, type Indicator, type Period } from "../../data/health"
 import { useApp } from "../../app-context"
+import { apiCode } from "../../state/health"
 
 const PERIODS: Period[] = ["today", "7d", "30d"]
 
 type Props = { indicator: Indicator | null; anomaly: boolean; onClose: () => void }
 
 export default function IndicatorDetail({ indicator, anomaly, onClose }: Props) {
-  const { askPawriseAboutAlert, currentDog } = useApp()
+  const { askPawriseAboutAlert } = useApp()
   const [period, setPeriod] = useState<Period>("today")
 
   if (!indicator) return null
@@ -31,8 +32,8 @@ export default function IndicatorDetail({ indicator, anomaly, onClose }: Props) 
         <span className="font-mono text-xl font-bold">{variant.headline}</span>
       </div>
 
-      <p className="mt-3 text-[14px] leading-snug text-foreground/90">{variant.message.split("Nala").join(currentDog.name)}</p>
-      <p className="mt-1.5 text-[13px] leading-snug text-muted-foreground">{variant.detail.split("Nala").join(currentDog.name)}</p>
+      <p className="mt-3 text-[14px] leading-snug text-foreground/90">{variant.message || "Chargement…"}</p>
+      <p className="mt-1.5 text-[13px] leading-snug text-muted-foreground">{variant.detail}</p>
 
       {indicator.hasPeriods && (
         <div className="mt-4 flex gap-1 rounded-full bg-background/60 p-1">
@@ -58,7 +59,7 @@ export default function IndicatorDetail({ indicator, anomaly, onClose }: Props) 
         <button
           onClick={() => {
             onClose()
-            askPawriseAboutAlert()
+            askPawriseAboutAlert({ indicator: apiCode[indicator.id] })
           }}
           className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl bg-primary py-3.5 text-[15px] font-bold text-primary-foreground active:scale-[0.99]"
         >

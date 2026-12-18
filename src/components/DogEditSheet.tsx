@@ -25,7 +25,7 @@ export default function DogEditSheet({ dog, onClose }: { dog: Dog | null; onClos
   const valid = !!form.name.trim() && validBirthDate(form.dob ?? "") && validMeasurement(form.weight) && validMeasurement(form.height)
   const save = () => {
     if (!valid) return
-    updateDog(dog.id, {
+    void updateDog(dog.id, {
       name: form.name.trim() || dog.name,
       breed: form.breed,
       dob: form.dob,

@@ -11,9 +11,11 @@ type Props = { indicator: Indicator; variant: IndicatorVariant; period: Period }
 export default function IndicatorChart({ indicator, variant, period }: Props) {
   const color = stateMeta(variant.state).color
   const data = variant.series[period]
+  if (!data.length) return <p className="py-10 text-center text-[13px] text-muted-foreground">Chargement des mesures…</p>
 
   if (indicator.chart === "afib") return <AfibStrip data={data} color={color} />
-  if (indicator.chart === "sleep" && period === "today") return <SleepComposition variant={variant} />
+  // Composition [profond, léger, éveillé] du prototype ; l'API donne les minutes dormies par heure (barres).
+  if (indicator.chart === "sleep" && period === "today" && data.length === 3) return <SleepComposition variant={variant} />
   if (indicator.chart === "activity" || (indicator.chart === "sleep" && period !== "today"))
     return <Bars data={data} color={color} unit={indicator.unit} />
   return <LineArea data={data} color={color} band={indicator.normalBand} unit={indicator.unit} />

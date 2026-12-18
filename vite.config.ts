@@ -33,6 +33,11 @@ export default defineConfig(({ mode }) => {
       host: process.env.FIGMA_DEV_SERVER_HOST || '0.0.0.0',
       port: parseInt(process.env.PORT || '8443'),
       strictPort: true,
+      // Back local (pawrise-auth, API-CORE) servi sous la même origine : pas de CORS à ouvrir côté services.
+      proxy: {
+        '/api/auth': { target: process.env.PAWRISE_AUTH_URL || 'http://localhost:8200', rewrite: (p) => p.replace(/^\/api\/auth/, '') },
+        '/api/core': { target: process.env.PAWRISE_CORE_URL || 'http://localhost:3000', rewrite: (p) => p.replace(/^\/api\/core/, '') },
+      },
       watch: {
         ignored: [
           '**/.figma/**',

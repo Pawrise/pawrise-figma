@@ -13,6 +13,8 @@ type Props = {
   selectedId: string | null
   onSelect: (id: string | null) => void
   leftZoneId?: string | null
+  /** Crée la zone dans l'API ; renvoie son identifiant. */
+  onAdd: () => Promise<string>
 }
 
 
@@ -25,6 +27,7 @@ export default function SafeZonesSheet({
   selectedId,
   onSelect,
   leftZoneId = null,
+  onAdd,
 }: Props) {
   const { currentDog: dog } = useApp()
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -40,20 +43,8 @@ export default function SafeZonesSheet({
     if (selectedId === id) onSelect(null)
   }
 
-  const addZone = () => {
-    const id = `zone_${Date.now()}`
-    setZones((zs) => [
-      ...zs,
-      {
-        id,
-        label: `Nouvelle zone ${zs.length + 1}`,
-        emoji: "📍",
-        x: 620,
-        y: 560,
-        radius: 110,
-        alertsOn: true,
-      },
-    ])
+  const addZone = async () => {
+    const id = await onAdd()
     onSelect(id)
     setEditingId(id)
   }
