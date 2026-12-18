@@ -2,7 +2,7 @@
 
 Version de travail · 5 octobre 2026
 
-[Fichier Figma](https://www.figma.com/design/oSH1BWg8ek3AtXc4DJ2LBx) · [Fiches user stories dans Figma](https://www.figma.com/design/oSH1BWg8ek3AtXc4DJ2LBx?node-id=11-951)
+[Fichier Figma](https://www.figma.com/design/FRAdxdGQDWaKQd24e8hyXL) · [Parcours user stories dans Figma (US-A à US-J)](https://www.figma.com/design/FRAdxdGQDWaKQd24e8hyXL?node-id=26-950) · [Tableau US → écran et parcours (Confluence)](https://pawrise.atlassian.net/wiki/spaces/PC/pages/104628302)
 
 Périmètre : prototype de démonstration React existant. Les 36 identifiants du dépôt sont conservés. Les priorités et critères ci-dessous sont proposés pour la recette ; ils ne constituent pas un rapport de tests. Les données et actions sont locales au navigateur : aucun envoi réel, diagnostic médical ou service serveur n’est revendiqué.
 
